@@ -14,10 +14,17 @@ jobs:
       KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check main.gd exists
+      - name: Find main.gd (unzip uploaded zip if needed)
         run: |
+          if [ ! -f main.gd ]; then
+            for z in *.zip; do
+              [ -f "$z" ] && unzip -o -q "$z" -d unzipped
+            done
+            F=$(find . -name main.gd -not -path './.git/*' | head -1)
+            [ -n "$F" ] && cp "$F" ./main.gd
+          fi
           ls -la
-          test -f main.gd || { echo "ERROR: main.gd is not in the repo root folder"; exit 1; }
+          test -f main.gd || { echo "ERROR: main.gd not found in repo or in any zip"; exit 1; }
       - name: Create project files
         run: |
           printf '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n' > main.tscn
@@ -109,14 +116,4 @@ jobs:
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/release.keystore
           GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          echo "$KS_B64" | base64 -d > /root/release.keystore
-          mkdir -p android/build
-          unzip -q /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
-          echo "${GODOT_VERSION}.stable" > android/.build_version
-          godot --headless --export-release "Android AAB" build/ImpossibleLevels.aab
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-builds
-          path: build/
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWO
