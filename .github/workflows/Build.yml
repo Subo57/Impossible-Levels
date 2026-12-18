@@ -1,0 +1,48 @@
+# This is a basic workflow to help you get started with Actions
+name: Impossible Levels
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+env:
+  GODOT_VERSION: "4.3"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.3
+    env:
+      KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup templates and Android settings
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
+          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/ || true
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          godot --headless -e --quit || true
+          F=~/.config/godot/editor_settings-4.tres
+          echo 'export/android/android_sdk_path = "/usr/lib/android-sdk"' >> $F
+          echo 'export/android/debug_keystore = "/root/debug.keystore"' >> $F
+          echo 'export/android/debug_keystore_user = "androiddebugkey"' >> $F
+          echo 'export/android/debug_keystore_pass = "android"' >> $F
+          echo 'export/android/force_system_user = false' >> $F
+          echo 'export/android/shutdown_adb_on_exit = true' >> $F
+          godot --headless --import || true
+      - name: Export debug APK
+        run: godot --headless --export-debug "Android APK" build/ImpossibleLevels.apk
+      - name: Export release AAB (only if keystore secret exists)
+        if: env.KS_B64 != ''
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KS_B64" | base64 -d > /root/release.keystore
+          mkdir -p android/build
+          unzip -q ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          echo "${GODOT_VERSION}.stable" > android/.build_version
+          godot --headless --export-release "Android AAB" build/ImpossibleLevels.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-builds
+          path: build/
