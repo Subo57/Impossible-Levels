@@ -116,4 +116,14 @@ jobs:
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/release.keystore
           GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWO
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KS_B64" | base64 -d > /root/release.keystore
+          mkdir -p android/build
+          unzip -q /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          echo "${GODOT_VERSION}.stable" > android/.build_version
+          godot --headless --export-release "Android AAB" build/ImpossibleLevels.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-builds
+          path: build/
