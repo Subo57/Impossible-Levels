@@ -10,25 +10,98 @@ jobs:
     runs-on: ubuntu-latest
     container: barichello/godot-ci:4.3
     env:
+      HOME: /root
       KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Setup templates and Android settings
+      - name: Check main.gd exists
         run: |
-          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
-          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/ || true
-          if [ ! -f /root/debug.keystore ]; then
-            keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          ls -la
+          test -f main.gd || { echo "ERROR: main.gd is not in the repo root folder"; exit 1; }
+      - name: Create project files
+        run: |
+          printf '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n' > main.tscn
+          cat > project.godot <<'EOT'
+          config_version=5
+
+          [application]
+          config/name="IMPOSSIBLE LEVELS"
+          run/main_scene="res://main.tscn"
+          config/features=PackedStringArray("4.3", "Mobile")
+
+          [display]
+          window/size/viewport_width=1280
+          window/size/viewport_height=720
+          window/stretch/mode="canvas_items"
+          window/stretch/aspect="keep"
+          window/handheld/orientation=0
+
+          [input_devices]
+          pointing/emulate_touch_from_mouse=true
+
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          EOT
+          mkpreset() {
+          cat <<EOT
+          [preset.$1]
+
+          name="$2"
+          platform="Android"
+          runnable=$6
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/ImpossibleLevels.$3"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.$1.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=$4
+          gradle_build/export_format=$5
+          architectures/armeabi-v7a=true
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
+          package/unique_name="com.impossible.levels"
+          package/name="IMPOSSIBLE LEVELS"
+          package/signed=true
+          screen/immersive_mode=true
+          permissions/internet=true
+
+          EOT
+          }
+          (mkpreset 0 "Android APK" apk false 0 true; mkpreset 1 "Android AAB" aab true 1 false) > export_presets.cfg
+          mkdir -p .godot/editor build
+      - name: Setup Android settings
+        run: |
+          mkdir -p /root/.config/godot
+          [ -f /root/debug.keystore ] || keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          godot --headless --import || true
+          F=$(ls /root/.config/godot/editor_settings-4*.tres 2>/dev/null | head -1)
+          if [ -z "$F" ]; then
+            F=/root/.config/godot/editor_settings-4.3.tres
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n' > $F
           fi
-          godot --headless -e --quit || true
-          F=~/.config/godot/editor_settings-4.tres
           echo 'export/android/android_sdk_path = "/usr/lib/android-sdk"' >> $F
           echo 'export/android/debug_keystore = "/root/debug.keystore"' >> $F
           echo 'export/android/debug_keystore_user = "androiddebugkey"' >> $F
           echo 'export/android/debug_keystore_pass = "android"' >> $F
           echo 'export/android/force_system_user = false' >> $F
           echo 'export/android/shutdown_adb_on_exit = true' >> $F
-          godot --headless --import || true
+          echo "JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))" >> $GITHUB_ENV
+          cat $F
       - name: Export debug APK
         run: godot --headless --export-debug "Android APK" build/ImpossibleLevels.apk
       - name: Export release AAB (only if keystore secret exists)
@@ -40,7 +113,7 @@ jobs:
         run: |
           echo "$KS_B64" | base64 -d > /root/release.keystore
           mkdir -p android/build
-          unzip -q ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          unzip -q /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
           echo "${GODOT_VERSION}.stable" > android/.build_version
           godot --headless --export-release "Android AAB" build/ImpossibleLevels.aab
       - uses: actions/upload-artifact@v4
